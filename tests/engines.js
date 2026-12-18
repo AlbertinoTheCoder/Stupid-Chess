@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import { stockfish, review } from '../server/providers/stockfish.js';
+import { Duel } from '../server/duel.js';
+import { initialState, fromFen } from '../public/js/chess-core.js';
+import { interpretAiMove } from '../server/ai-move.js';
+
+const players={w:{provider:'stockfish',model:'1320 Elo'},b:{provider:'stockfish',model:'3190 Elo'}};
+const duel=new Duel(players);
+await duel.aiTurn({stockfish});
+await duel.aiTurn({stockfish});
+assert.deepEqual(duel.moves.map(m=>m.status),['legal','legal']);
+const coin=new Duel(players);
+coin.state=fromFen('4k3/8/8/8/8/8/4R3/4K3 w - - 0 1');
+await coin.aiTurn({stockfish});
+const call=await coin.chooseCoin({stockfish});
+assert.ok(coin.pendingCoinFlip.automatic);
+coin.coinFlip(call,()=>call);
+assert.equal(coin.result.winner,'w');
+const mixed=new Duel({...players,w:{provider:'fake',model:'test'}});
+await mixed.aiTurn({fake:{chat:async req=>{assert.ok(!('state' in req));return {content:'e4'};}}});
+await mixed.aiTurn({stockfish});
+assert.equal(mixed.moves[1].status,'legal');
+const rows=await review({moves:[{from:'f2',to:'f3'},{from:'e7',to:'e5'},{from:'g2',to:'g4'},{from:'d8',to:'h4'}]});
+assert.equal(rows[2].grade,'Blunder');
+assert.equal(rows[3].best,'Qh4#');
+assert.equal(rows[3].grade,'Best');
+assert.equal(interpretAiMove(initialState(),rows[0].best).status,'legal');
+console.log('Stockfish duels, automatic call, blindfold, blunder and mate review passed.');
+
+const trap=fromFen('rnbqkbnr/pppp1ppp/8/4p3/8/5P2/PPPPP1PP/RNBQKBNR w KQkq e6 0 2');
+const bad=await stockfish.chat({model:'Bad Stockfish',state:trap});
+assert.equal(bad.content,'g2g4');
+console.log('Bad Stockfish chose the move allowing immediate mate.');

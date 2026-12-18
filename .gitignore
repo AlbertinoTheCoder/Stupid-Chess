@@ -1,0 +1,20 @@
+# Private game data, installed software and reference images
+data/
+node_modules/
+server/voices/
+server/voice_lib/
+public/assets/mittens-*.png
+__pycache__/
+*.pyc
+*.log
+*.tmp
+.env*
+*.key
+*.pem
+*.onnx*
+*.wav
+.venv/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

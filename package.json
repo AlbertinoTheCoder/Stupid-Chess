@@ -1,0 +1,18 @@
+{
+  "name": "stupid-chess",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Play chess against blindfolded LLMs and watch them hallucinate.",
+  "type": "module",
+  "scripts": {
+    "start": "node server/server.js --open",
+    "serve": "node server/server.js",
+    "test": "node tests/run-tests.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "stockfish": "^18.0.8"
+  }
+}

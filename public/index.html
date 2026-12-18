@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stupid Chess — blindfolded LLM benchmark</title>
+<link rel="icon" href="assets/wN.png">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><img src="assets/wN.png" alt=""><span>Stupid<b>Chess</b></span></div>
+  <nav>
+    <button class="nav-btn active" data-nav="menu">Play</button>
+    <button class="nav-btn" data-nav="duel">Bot Vs Bot</button>
+    <button class="nav-btn" data-nav="history">Benchmarks</button>
+  </nav>
+  <button id="mute" class="icon-btn" title="Mute sounds" aria-label="Toggle sound">
+    <svg class="on" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+    <svg class="off" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M17 9l5 6M22 9l-5 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+  </button>
+</header>
+
+<main>
+  <!-- ================= MENU ================= -->
+  <section id="screen-menu" class="screen active">
+    <div class="menu-wrap">
+      <div class="menu-board-col">
+        <div id="menu-board" class="menu-board"></div>
+        <div class="blindfold-band"><span>the model can't see this</span></div>
+      </div>
+      <div class="setup">
+        <h1>Play vs a <em>blindfolded</em> LLM</h1>
+        <p class="lede">No board. No FEN. No legal-move list. No corrections. It only hears your moves — and has to remember everything else. Let's see how long that lasts.</p>
+
+        <div class="field">
+          <label>Provider</label>
+          <div class="seg">
+            <button class="prov" data-provider="stockfish"><span class="prov-ico ol">♞</span><span><b>Stockfish</b><small>local · free</small></span></button>
+            <button class="prov" data-provider="codex"><span class="prov-ico cu">›_</span><span><b>Codex CLI</b><small>uses your plan</small></span></button>
+            <button class="prov" data-provider="ollama"><span class="prov-ico ol">O</span><span><b>Ollama</b><small>local · free</small></span></button>
+            <button class="prov" data-provider="cursor"><span class="prov-ico cu">C</span><span><b>Cursor CLI</b><small>agent · uses your plan</small></span></button>
+          </div>
+          <div id="cursor-note" class="note">Runs the CLI in an empty sandboxed temp folder with web, memory, subagents and tool approvals switched off.</div>
+        </div>
+
+        <div class="field">
+          <label><span id="model-label">Model</span> <span id="model-status" class="muted"></span><button id="refresh-models" class="link-btn" title="Re-scan models">↻ refresh</button></label>
+          <div id="model-list" class="model-list"></div>
+        </div>
+
+        <div class="field" id="think-row">
+          <label class="toggle"><input type="checkbox" id="think-toggle"><span class="track"><span class="knob"></span></span>Let reasoning models think <small class="muted">(slower, reasoning shown in the transcript)</small></label>
+        </div>
+
+        <div class="field">
+          <label>I play as</label>
+          <div class="colors">
+            <button class="color-opt" data-color="white" title="White"><img src="assets/wK.png" alt=""><span>White</span></button>
+            <button class="color-opt" data-color="random" title="Random"><span class="rand"><img src="assets/wK.png" alt=""><img src="assets/bK.png" alt=""></span><span>Random</span></button>
+            <button class="color-opt" data-color="black" title="Black"><img src="assets/bK.png" alt=""><span>Black</span></button>
+          </div>
+        </div>
+
+        <button id="start-btn" class="btn-play"><span class="main">Start Game</span><span class="sub">pick a model</span></button>
+        <button class="link-btn bench-link" data-nav="history" onclick="document.querySelector('.nav-btn[data-nav=history]').click()">View saved benchmarks →</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= GAME ================= -->
+  <section id="screen-game" class="screen">
+    <div class="game-wrap">
+      <div class="board-col">
+        <div class="player" id="player-top">
+          <div class="avatar ai"></div>
+          <div class="p-info">
+            <div class="p-line"><span class="p-name">model</span><span id="thinking" class="thinking"><i></i><i></i><i></i><span id="think-time">0.0s</span></span></div>
+            <div class="p-tag"></div>
+            <div class="p-caps"></div>
+          </div>
+          <div id="ai-error" class="ai-error"><span class="msg"></span><button id="ai-retry" class="btn-small">Retry request</button></div>
+        </div>
+        <div class="board-frame"><div id="board"></div><button id="history-badge" class="history-badge" title="Back to live (↓ / End)"><span class="hb-dot"></span><span id="hb-text">Viewing history</span><b>Back to live</b></button></div>
+        <div class="player" id="player-bottom">
+          <div class="avatar you"></div>
+          <div class="p-info">
+            <div class="p-line"><span class="p-name">You</span></div>
+            <div class="p-tag">human · can see the board (cheater)</div>
+            <div class="p-caps"></div>
+          </div>
+          <button id="flip" class="icon-btn small" title="Flip board"><svg viewBox="0 0 24 24"><path d="M7 4v13l-3-3M17 20V7l3 3" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        </div>
+      </div>
+
+      <aside class="side">
+        <div class="panel stats">
+          <div class="stats-head"><div><div id="st-model" class="st-model"></div><div id="st-provider" class="st-prov"></div></div><div id="st-result" class="res live">In progress</div></div>
+          <div class="acc"><div class="acc-top"><span>Legal move accuracy</span><b id="st-acc">—</b></div><div class="acc-track"><div id="st-acc-bar" class="acc-fill"></div></div></div>
+          <div class="tiles">
+            <div class="tile"><b id="st-total">0</b><span>AI moves</span></div>
+            <div class="tile ok"><b id="st-legal">0</b><span>legal</span></div>
+            <div class="tile bad"><b id="st-illegal">0</b><span>forced</span></div>
+            <div class="tile void"><b id="st-impossible">0</b><span>impossible</span></div>
+            <div class="tile warn"><b id="st-ambiguous">0</b><span>ambiguous</span></div>
+            <div class="tile"><b id="st-avg">—</b><span>avg reply</span></div>
+            <div class="tile wide"><b id="st-tot-time">—</b><span>total thinking time</span></div>
+          </div>
+        </div>
+
+        <div class="panel moves-panel">
+          <div class="panel-title">Moves <span class="legend"><i class="pill bad">forced</i><i class="pill warn">ambiguous</i><i class="pill void">void</i></span></div>
+          <div id="moves" class="moves"></div>
+          <div class="move-nav" id="move-nav">
+            <button class="navp" data-nav-ply="start" title="Start (↑ / Home)" aria-label="Go to start"><svg viewBox="0 0 24 24"><path d="M6 5v14M19 5l-8 7 8 7z" fill="currentColor"/></svg></button>
+            <button class="navp" data-nav-ply="prev" title="Previous (←)" aria-label="Previous move"><svg viewBox="0 0 24 24"><path d="M16 5l-8 7 8 7z" fill="currentColor"/></svg></button>
+            <button class="navp" data-nav-ply="next" title="Next (→)" aria-label="Next move"><svg viewBox="0 0 24 24"><path d="M8 5l8 7-8 7z" fill="currentColor"/></svg></button>
+            <button class="navp" data-nav-ply="live" title="Live (↓ / End)" aria-label="Go to live"><svg viewBox="0 0 24 24"><path d="M18 5v14M5 5l8 7-8 7z" fill="currentColor"/></svg></button>
+          </div>
+        </div>
+
+        <div class="controls">
+          <button id="btn-resign" class="ctl" title="Resign"><svg viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/></svg>Resign</button>
+          <button id="btn-restart" class="ctl" title="New game, same settings"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v5h5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>Restart</button>
+          <button id="btn-menu" class="ctl" title="Back to menu"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Menu</button>
+        </div>
+
+        <details class="panel convo-panel" id="convo-details">
+          <summary><span>Conversation viewer</span><small id="convo-count"></small></summary>
+          <div class="convo-note">Exactly what the model received and replied. Classifications in grey are internal only.</div>
+          <div id="convo" class="convo"></div>
+        </details>
+      </aside>
+    </div>
+
+    <div id="result-modal" class="modal">
+      <div class="modal-card">
+        <button id="rm-close" class="modal-x">✕</button>
+        <div class="rm-trophy"></div>
+        <h2 id="rm-title">Game over</h2>
+        <p id="rm-sub"></p>
+        <div id="rm-stats" class="rm-stats"></div>
+        <button id="rm-again" class="btn-play"><span class="main">Rematch</span></button>
+        <div class="rm-row"><button id="rm-review" class="btn-small">Free review</button><button id="rm-bench" class="btn-small">Benchmarks</button><button id="rm-menu" class="btn-small">Main menu</button></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="screen-duel" class="screen">
+    <div class="game-wrap duel-wrap">
+      <div class="board-col">
+        <div class="player duel-player"><img src="assets/bK.png" alt=""><div class="p-info"><div class="p-name" id="duel-black">Black bot</div><div class="p-tag" id="duel-black-info">Blindfolded</div></div></div>
+        <div class="board-frame" id="duel-frame"><div id="duel-board"></div></div>
+        <div class="player duel-player"><img src="assets/wK.png" alt=""><div class="p-info"><div class="p-name" id="duel-white">White bot</div><div class="p-tag" id="duel-white-info">Blindfolded</div></div><button class="btn-small" id="duel-flip">Flip board</button></div>
+      </div>
+      <aside class="side duel-side">
+        <div class="panel duel-setup"><h2>Bot Vs Bot</h2><p class="lede">Mix blindfolded models and Stockfish. Only Stockfish sees the board.</p>
+          <div id="duel-pickers"></div>
+          <label class="duel-label" for="duel-delay">Time between moves</label><select id="duel-delay"><option value="0">Instant</option><option value="500">0.5 seconds</option><option value="1000" selected>1 second</option><option value="2000">2 seconds</option><option value="3000">3 seconds</option><option value="5000">5 seconds</option></select>
+          <button class="btn-play" id="duel-start"><span class="main">Start duel</span></button>
+        </div>
+        <div id="duel-stats" class="panel stats">
+          <div class="bot-tabs"><button data-side="w">White</button><button data-side="b">Black</button></div>
+        </div>
+        <div class="panel moves-panel" id="duel-history"></div>
+        <div class="controls duel-controls">
+          <button class="ctl" id="duel-pause">Pause</button>
+          <div id="live-delay"></div>
+          <button class="ctl" id="duel-stop">End duel</button>
+        </div>
+        <button class="btn-small" id="duel-review" hidden>Free game review</button><div id="duel-status" role="status" aria-live="polite">Choose both models</div>
+        <details class="panel convo-panel"><summary><span>Conversation viewer</span><small>Both bots</small></summary><div id="duel-convos" class="convo"></div></details>
+      </aside>
+    </div>
+  </section>
+  <!-- ================= HISTORY ================= -->
+  <section id="screen-history" class="screen">
+    <div class="bench-wrap">
+      <div class="bot-tabs bench-filter" role="group" aria-label="Filter benchmarks by game mode">
+        <button data-mode="both" aria-pressed="true">Both</button>
+        <button data-mode="solo" aria-pressed="false">1v1</button>
+        <button data-mode="duel" aria-pressed="false">Bot Vs Bot</button>
+      </div>
+      <div id="bench"></div>
+    </div>
+  </section>
+</main>
+<div id="confirm-modal" class="modal"><div class="modal-card small"><h2 id="cf-title">Sure?</h2><p id="cf-sub"></p><div class="rm-row"><button id="cf-no" class="btn-small">Cancel</button><button id="cf-yes" class="btn-small danger-solid">Confirm</button></div></div></div>
+<div id="toasts"></div>
+<div id="server-down" class="server-down">Stupid Chess stopped running. Open it again from the desktop shortcut.</div>
+<script type="module" src="js/app.js"></script>
+<script type="module" src="js/duel.js"></script>
+</body>
+</html>
