@@ -182,21 +182,21 @@ function updateCastlingRights(c, sq) {
 // Apply a move object (legal or forced). Returns a NEW state. Never throws on weird boards.
 export function makeMove(s, m) {
   const n = cloneState(s); const b = n.board;
-  const piece = b[m.from];
+  const piece = m.spawn || b[m.from];
   if (!piece) return n;
   const color = piece[0];
   let captured = b[m.to];
   if (m.flags && m.flags.includes('e')) { const capSq = m.to + (color === 'w' ? -8 : 8); captured = b[capSq]; b[capSq] = null; }
   b[m.to] = m.promotion ? color + m.promotion : piece;
-  b[m.from] = null;
+  if (!m.spawn) b[m.from] = null;
   if (m.flags === 'k' || m.flags === 'q') {
     const home = m.from; const rFrom = m.flags === 'k' ? home + 3 : home - 4; const rTo = m.flags === 'k' ? home + 1 : home - 1;
     if (b[rFrom] && b[rFrom][1] === 'R') { b[rTo] = b[rFrom]; b[rFrom] = null; }
   }
   updateCastlingRights(n.castling, m.from); updateCastlingRights(n.castling, m.to);
   n.ep = null;
-  if (piece[1] === 'P' && Math.abs(m.to - m.from) === 16 && fileOf(m.to) === fileOf(m.from)) n.ep = (m.to + m.from) / 2;
-  n.halfmove = piece[1] === 'P' || captured ? 0 : n.halfmove + 1;
+  if (!m.spawn && piece[1] === 'P' && Math.abs(m.to - m.from) === 16 && fileOf(m.to) === fileOf(m.from)) n.ep = (m.to + m.from) / 2;
+  n.halfmove = m.spawn || piece[1] === 'P' || captured ? 0 : n.halfmove + 1;
   if (n.turn === 'b') n.fullmove++;
   n.turn = other(n.turn);
   return n;
@@ -206,7 +206,7 @@ export function makeMove(s, m) {
 // attacker. Net effect on the real board: the attacking piece vanishes from its origin, the king never moved.
 export function applyCoinLoss(s, from) {
   const n = cloneState(s);
-  n.board[from] = null;
+  if (from >= 0) n.board[from] = null;
   updateCastlingRights(n.castling, from);
   n.ep = null; n.halfmove = 0;
   if (n.turn === 'b') n.fullmove++;

@@ -18,7 +18,7 @@ export class Duel extends Game {
     if(!this.aiToMove||this.busy)throw httpError(409,'Duel is not ready for a move');
     this.busy=true;const c=this.state.turn,ctx=this.contexts[c];
     try {const log=await this.call(providers,c,ctx.pendingPrompt||OPENING_PROMPT);if(this.result)return;ctx.pendingPrompt=null;const r=interpretAiMove(this.state,log.raw),m=r.move;
-      const entry={ply:this.moves.length,color:c,by:'ai',status:r.status,san:r.san||r.parsed?.token||null,from:m?sqName(m.from):null,to:m?sqName(m.to):null,promotion:m?.promotion||null,flags:m?.flags||null,captured:m?.captured||null,rookFrom:m?.rookFrom!=null?sqName(m.rookFrom):null,rookTo:m?.rookTo!=null?sqName(m.rookTo):null,raw:log.raw,latencyMs:log.latencyMs,reason:r.reason||r.note||null};Object.assign(log,{status:r.status,interpreted:entry.san,reason:entry.reason});
+      const entry={ply:this.moves.length,color:c,by:'ai',status:r.status,san:r.san||r.parsed?.token||null,spawn:m?.spawn,from:m?.from!=null?sqName(m.from):null,to:m?sqName(m.to):null,promotion:m?.promotion||null,flags:m?.flags||null,captured:m?.captured||null,rookFrom:m?.rookFrom!=null?sqName(m.rookFrom):null,rookTo:m?.rookTo!=null?sqName(m.rookTo):null,raw:log.raw,latencyMs:log.latencyMs,reason:r.reason||r.note||null};Object.assign(log,{status:r.status,interpreted:entry.san,reason:entry.reason});
       if(m&&this.state.board[m.to]===other(c)+'K'){this.pendingCoinFlip={from:entry.from,to:entry.to,kingPiece:other(c)+'K',attackerPiece:m.piece,color:c,san:entry.san,entry,next:r.state,choice:null};return;}
       this.commit(entry,r.state);
     }finally{this.busy=false;}

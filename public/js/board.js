@@ -7,7 +7,8 @@ export class BoardView {
   constructor(root, ctl) {
     this.root = root; this.ctl = ctl; // ctl: { mode(): 'move'|'premove'|'none', color(), targets(from), onMove(from,to), onPremove(from,to), onCancelPremove() }
     this.orientation = 'w'; this.pieces = new Map(); this.board = new Array(64).fill(null);
-    this.selected = null; this.marks = new Set(); this.arrows = new Set(); this.premove = null;
+    this.selected = null; this.marks = new Set(); this.arrows = new Set(); this.premoves = [];
+    this.realBoard = this.board;
     this.last = null; this.checkSq = null; this.drag = null; this.rc = null; this.interactive = true;
     root.classList.add('board');
     root.innerHTML = '<div class="layer sq-layer"></div><div class="layer coords"></div><div class="layer hints"></div><div class="layer pieces"></div><svg class="layer arrows" viewBox="0 0 8 8"></svg><div class="layer fx"></div>';
@@ -47,6 +48,12 @@ export class BoardView {
   // ---- pieces ----
   // moves: [[from,to], ...] hints so the right element slides (castling rook, forced moves).
   setPosition(board, moves = [], { animate = true } = {}) {
+    this.realBoard = board.slice();
+    this.drawPosition(board, moves, animate && !this.previewing);
+    this.previewing = false;
+  }
+
+  drawPosition(board, moves, animate) {
     const old = new Map(this.pieces); const next = new Map(); this.board = board.slice();
     const reuse = (el, sq, piece) => { if (el.dataset.p !== piece) { el.dataset.p = piece; el.style.backgroundImage = 'url(assets/' + piece + '.png)'; } next.set(sq, el); if (!animate) el.classList.add('instant'); this.place(el, sq); };
     for (const [f, t] of moves) { const el = old.get(f); if (el && board[t] && !next.has(t)) { old.delete(f); reuse(el, t, board[t]); } }
@@ -67,7 +74,15 @@ export class BoardView {
   }
 
   setHighlights({ last = null, check = null } = {}) { this.last = last; this.checkSq = check; this.renderMarks(); }
-  setPremove(pm) { this.premove = pm; this.renderMarks(); }
+  setPremoves(queue, projection) {
+    this.premoves = queue.slice();
+    const target = projection || this.realBoard;
+    if (target.some((p,i) => this.board[i] !== p)) {
+      this.drawPosition(target, [], false);
+    }
+    this.previewing = !!projection;
+    this.renderMarks();
+  }
   setInteractive(v) { this.interactive = v; if (!v) this.deselect(); }
 
   renderMarks() {
@@ -75,7 +90,28 @@ export class BoardView {
     let h = '';
     if (this.last) for (const s of this.last) if (s != null && s >= 0) h += sq(s, 'last');
     if (this.selected != null) h += sq(this.selected, 'selected');
-    if (this.premove) { h += sq(this.premove.from, 'premove'); h += sq(this.premove.to, 'premove'); }
+    const plan = new Map();
+    for (const [i, move] of this.premoves.entries()) {
+      if (!plan.has(move.from)) plan.set(move.from, []);
+      if (!plan.has(move.to)) plan.set(move.to, []);
+      plan.get(move.to).push(i + 1);
+    }
+    for (const square of plan.keys()) h += sq(square, 'premove');
+    this.root.querySelector('.plan-labels')?.remove();
+    if (plan.size) {
+      const labels = document.createElement('div');
+      labels.className = 'layer plan-labels';
+      for (const [square, steps] of plan) {
+        if (!steps.length) continue;
+        const [file, row] = this.colRow(square);
+        const label = document.createElement('span');
+        label.style.left = (file+1)*12.5+'%';
+        label.style.top = row*12.5+'%';
+        label.textContent = steps.length > 2 ? steps[0]+'…'+steps.at(-1) : steps.join('·');
+        labels.append(label);
+      }
+      this.root.append(labels);
+    }
     if (this.checkSq != null) h += sq(this.checkSq, 'check');
     for (const m of this.marks) h += sq(m, 'marked');
     if (this.hover != null) h += sq(this.hover, 'hover');
@@ -138,8 +174,12 @@ export class BoardView {
   down(e) {
     if (e.button === 2) {
       const sq = this.sqAt(e.clientX, e.clientY); if (sq < 0) return;
+      if (this.premoves.length) {
+        this.deselect();
+        this.ctl.onCancelPremove();
+        return;
+      }
       this.rc = { from: sq };
-      if (this.premove) this.ctl.onCancelPremove();
       if (this.selected != null) this.deselect();
       return;
     }
@@ -161,7 +201,7 @@ export class BoardView {
       e.preventDefault();
       return;
     }
-    if (this.premove) this.ctl.onCancelPremove();
+    if (this.premoves.length) this.ctl.onCancelPremove();
     this.deselect();
   }
   move(e) {
@@ -215,6 +255,53 @@ export class BoardView {
       const done = (v) => { wrap.remove(); resolve(v); };
       wrap.addEventListener('pointerdown', (e) => { e.stopPropagation(); const b = e.target.closest('button'); done(b ? b.dataset.p || null : null); });
     });
+  }
+
+  summon(square) {
+    const piece = this.pieces.get(square);
+    if (!piece) return;
+    piece.classList.remove('pop');
+    const [x,y] = this.colRow(square);
+    const portal = document.createElement('div');
+    portal.className = 'summon';
+    portal.style.left = x*12.5+'%';
+    portal.style.top = y*12.5+'%';
+    this.root.insertBefore(portal,this.pieceLayer);
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const glow = 'drop-shadow(0 0 5px #8cfaff) drop-shadow(0 0 9px #942aff)';
+    if (reduced) {
+      piece.animate([{filter:glow},{filter:'none'}],540);
+      setTimeout(()=>portal.remove(),400);
+      return;
+    }
+    portal.innerHTML = `<svg viewBox="-50 -50 100 100" fill="none" stroke="#adfaff">
+      <circle r="46" stroke-width="1.5"/><circle r="42" stroke-dasharray="1 3" stroke-width="3"/>
+      <path d="M0 -39L39 0 0 39 -39 0Z M-28 -28H28V28H-28Z" stroke="#fff1bc"/>
+      <circle r="30" stroke-width="2" stroke="#fff"/>
+      ${Array.from({length:8},(_,i)=>`<path transform="rotate(${i*45})" d="M0 -53L3 -45L0 -40L-3 -45Z" fill="#ffefb0"/>`).join('')}
+    </svg>`;
+    portal.firstChild.animate([{transform:'rotate(-115deg)'},{transform:'rotate(60deg)'}],{duration:930,easing:'ease-out'});
+    portal.animate([{opacity:0,scale:'.12'},{opacity:1,scale:'1.48',offset:.27},
+      {opacity:1,scale:'1.13',offset:.42},{opacity:0,scale:'1.7'}],930).onfinish=()=>portal.remove();
+    // Individual scale leaves the board's square transform intact.
+    piece.animate([{scale:'.04',opacity:0,filter:glow},{scale:'.18',opacity:.25,filter:glow,offset:.29},
+      {scale:'1.17',opacity:1,filter:'brightness(3) '+glow,offset:.56},
+      {scale:'.94',opacity:1,filter:glow,offset:.76},{scale:'1',opacity:1,filter:'none'}],650);
+    for(let i=0;i<20;i++){
+      const spark=document.createElement('i');
+      spark.className='summon-star';
+      const angle=i*2.4, radius=.7+(i%5)*.13;
+      const at=(a,r)=>'translate('+Math.cos(a)*r*1000+'%,'+Math.sin(a)*r*1000+'%)';
+      spark.style.left=(x+.45)*12.5+'%';
+      spark.style.top=(y+.45)*12.5+'%';
+      spark.style.background=['#fff5b0','#96ffff','#efbcff'][i%3];
+      this.fx.append(spark);
+      spark.animate([{opacity:0,transform:at(angle,radius)},{opacity:1,transform:at(angle+.65,.7),offset:.18},
+        {opacity:.85,transform:at(angle+1,.15),offset:.4},
+        {opacity:1,transform:at(angle+1.15,.62)+' scale(1.6)',offset:.55},
+        {opacity:0,transform:at(angle+1.3,radius)+' scale(0)'}],
+        {duration:840+(i%4)*50,fill:'both'}).onfinish=()=>spark.remove();
+    }
   }
 
   flash(sq, kind) {

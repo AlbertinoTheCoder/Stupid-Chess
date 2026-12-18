@@ -13,7 +13,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const fmtMs = (ms) => (ms == null ? '—' : ms < 1000 ? ms + ' ms' : ms < 60000 ? (ms / 1000).toFixed(1) + ' s' : Math.floor(ms / 60000) + 'm ' + Math.round((ms % 60000) / 1000) + 's');
 const STATUS = { legal: { label: 'legal', cls: 'ok' }, illegal: { label: 'forced', cls: 'bad' }, ambiguous: { label: 'ambiguous', cls: 'warn' }, impossible: { label: 'void', cls: 'void' } };
 
-const app = { viewPly: null, game: null, local: null, premove: null, thinking: false, aiError: null, thinkStart: 0, timer: null, setup: { provider: localStorage.getItem('sc-provider') || 'ollama', model: null, color: localStorage.getItem('sc-color') || 'white', think: localStorage.getItem('sc-think') === '1' }, models: {} };
+const app = { viewPly: null, game: null, local: null, premoves: [], premoveTimer: null, thinking: false, aiError: null, thinkStart: 0, timer: null, setup: { provider: localStorage.getItem('sc-provider') || 'ollama', model: null, color: localStorage.getItem('sc-color') || 'white', think: localStorage.getItem('sc-think') === '1' }, models: {} };
 
 // ------------------------------------------------------------------ toasts
 function toast(msg, kind = '') {
@@ -88,29 +88,34 @@ $('#start-btn').onclick = () => startGame();
 const board = new BoardView($('#board'), {
   mode: () => {
     const g = app.game; if (!g || g.result || app.viewPly !== null || app.coinActive) return 'none';
-    if (app.local.turn === g.humanColor && !app.thinking && !app.aiError && !app.sending) return 'move';
+    if (app.local.turn === g.humanColor && !app.thinking && !app.aiError && !app.sending && !app.premoves.length) return 'move';
     return 'premove';
   },
   color: () => app.game?.humanColor,
   targets: (from) => {
     const g = app.game; if (!g) return [];
-    if (board.ctl.mode() === 'premove') return C.premoveTargets(app.local, from);
+    if (board.ctl.mode() === 'premove') return C.premoveTargets(projectPremoves(), from);
     return [...new Set(C.legalMoves(app.local).filter((m) => m.from === from).map((m) => m.to))];
   },
   onMove: (from, to) => humanMove(from, to),
-  onPremove: (from, to) => { app.premove = { from, to }; board.setPremove(app.premove); play('premove'); },
-  onCancelPremove: () => { app.premove = null; board.setPremove(null); },
+  onPremove: (from, to) => {
+    const projected = projectPremoves();
+    if (projected?.board[from]?.[0] !== app.game?.humanColor || !C.premoveTargets(projected, from).includes(to)) return;
+    app.premoves.push({ from, to }); syncPremoves(); play('premove');
+  },
+  onCancelPremove: () => clearPremoves(),
 });
 
 async function startGame(again) {
+  clearPremoves();
   const s = again || app.setup;
   $('#start-btn').classList.add('loading');
   try {
     const g = await api.newGame({ provider: s.provider, model: s.model, effort:s.effort, color: s.color, think: s.provider==='ollama' && s.think });
     app.lastSetup = { ...s };
-    app.premove = null; app.aiError = null; app.thinking = false; app.sending = false; app.viewPly = null;
+    clearPremoves(); app.aiError = null; app.thinking = false; app.sending = false; app.viewPly = null;
     app.game = g; app.local = toLocal(g.state);
-    board.setOrientation(g.humanColor); board.setPremove(null); board.clearAnnotations(); board.deselect();
+    board.setOrientation(g.humanColor); board.setPremoves([], null); board.clearAnnotations(); board.deselect();
     board.setPosition(g.state.board, [], { animate: false });
     $('#result-modal').classList.remove('open');
     show('game'); renderGame(); play('start');
@@ -132,12 +137,12 @@ function moveSound(entry, nextState) {
   else play('move');
 }
 
-async function humanMove(from, to) {
+async function humanMove(from, to, autoQueen = false) {
   const g = app.game; const st = app.local;
-  if (app.viewPly !== null) return;
+  if (!g || g.result || app.viewPly !== null || app.sending || app.thinking || app.coinActive || st.turn !== g.humanColor) return;
   const cands = C.legalMoves(st).filter((m) => m.from === from && m.to === to); if (!cands.length) return;
   let promotion = null;
-  if (cands[0].promotion) { board.previewMove(from, to); promotion = await board.promotionPicker(to, g.humanColor); if (!promotion) { board.setPosition(st.board, [], { animate: true }); return; } }
+  if (cands[0].promotion) { board.previewMove(from, to); promotion = autoQueen ? 'Q' : await board.promotionPicker(to, g.humanColor); if (app.game !== g || app.local !== st) return; if (!promotion) { board.setPosition(st.board, [], { animate: true }); return; } }
   const m = cands.find((x) => !x.promotion || x.promotion === promotion);
   if (st.board[to] === g.aiColor + 'K') return kingShowdown(m, promotion);
   // instant local feedback
@@ -148,12 +153,14 @@ async function humanMove(from, to) {
   app.sending = true; renderGame(true);
   try {
     const r = await api.move(g.id, { from: C.sqName(from), to: C.sqName(to), promotion });
+    if (app.game?.id !== g.id || app.game.result) return;
     app.game = r; app.local = toLocal(r.state); app.sending = false;
     renderGame();
     if (r.result) return gameOver();
     if (r.aiToMove) requestAi();
   } catch (e) {
-    app.sending = false; toast('Move rejected: ' + esc(e.message), 'err');
+    if (app.game?.id !== g.id || app.game.result) return;
+    clearPremoves(); app.sending = false; toast('Move rejected: ' + esc(e.message), 'err');
     app.local = toLocal(g.state); board.setPosition(g.state.board); renderGame();
   }
 }
@@ -162,7 +169,7 @@ async function humanMove(from, to) {
 const PIECE_NAME = { P: 'pawn', N: 'knight', B: 'bishop', R: 'rook', Q: 'queen', K: 'king' };
 async function kingShowdown(m, promotion) {
   const g = app.game; const st = app.local;
-  app.coinActive = true; app.sending = true; app.premove = null; board.setPremove(null); board.deselect();
+  app.coinActive = true; app.sending = true; clearPremoves(); board.deselect();
   board.previewMove(m.from, m.to); play('capture'); board.setHighlights({ last: [m.from, m.to], check: null });
   renderGame(true);
   let r;
@@ -171,7 +178,7 @@ async function kingShowdown(m, promotion) {
     app.coinActive = false; app.sending = false; toast('Move rejected: ' + esc(e.message), 'err');
     board.setPosition(st.board, [], { animate: true }); renderGame(); return;
   }
-  if (app.game?.id !== g.id) return;
+  if (app.game?.id !== g.id || app.game.result) return;
   app.game = r; app.sending = false;
   if (!r.pendingCoinFlip) { app.coinActive = false; app.local = toLocal(r.state); board.setPosition(r.state.board); renderGame(); if (r.result) return gameOver(); if (r.aiToMove) requestAi(); return; }
   const pf = r.pendingCoinFlip;
@@ -204,17 +211,17 @@ async function requestAi() {
   let r;
   try {
     r = await api.ai(g.id, g.moves.length, label => {
-      if (app.game?.id !== g.id) return;
+      if (app.game?.id !== g.id || app.game.result) return;
       const role = $('#convo .pending .cv-role');
       if (role) role.textContent = label;
     });
   }
   catch (e) {
-    if (app.game?.id !== g.id) return;
+    if (app.game?.id !== g.id || app.game.result) return;
     app.thinking = false; app.aiError = e.message; stopTimer(); renderGame(); play('void');
     return;
   }
-  if (app.game?.id !== g.id) return; // user left
+  if (app.game?.id !== g.id || app.game.result) return; // user left
   app.thinking = false; stopTimer();
   const entry = r.moves[r.moves.length - 1];
   app.game = r; app.local = toLocal(r.state);
@@ -222,32 +229,55 @@ async function requestAi() {
   const hints = [];
   if (entry.from) { hints.push([C.sqIndex(entry.from), C.sqIndex(entry.to)]); if (entry.rookFrom) hints.push([C.sqIndex(entry.rookFrom), C.sqIndex(entry.rookTo)]); else if (entry.flags === 'k' || entry.flags === 'q') { const f = C.sqIndex(entry.from); hints.push(entry.flags === 'k' ? [f + 3, f + 1] : [f - 4, f - 1]); } }
   board.setPosition(r.state.board, hints);
-  if (entry.status === 'illegal') { board.flash(C.sqIndex(entry.to), 'glitch'); toast('<b>Hallucination:</b> ' + esc(entry.san) + ' — ' + esc(entry.reason || 'forced'), 'bad'); }
+  if (entry.spawn) { toast('<b>Summoned!</b> '+esc(entry.reason),'warn'); }
+  else if (entry.status === 'illegal') { board.flash(C.sqIndex(entry.to), 'glitch'); toast('<b>Hallucination:</b> ' + esc(entry.san) + ' — ' + esc(entry.reason || 'forced'), 'bad'); }
   else if (entry.status === 'impossible') { board.shake(); toast('<b>Void move:</b> “' + esc(trim(entry.raw, 60)) + '” — turn lost', 'void'); play('void'); }
   else if (entry.status === 'ambiguous') { toast('<b>Ambiguous:</b> ' + esc(entry.san) + ' — ' + esc(entry.reason || 'several pieces fit; played the first'), 'warn'); }
-  if (entry.from) moveSound(entry, r.state);
+  if (!entry.spawn && entry.from) moveSound(entry, r.state);
   renderGame();
+  if (entry.spawn) { board.summon(C.sqIndex(entry.to)); play('summon'); }
   if (r.result) return gameOver();
   tryPremove();
 }
 const trim = (s, n) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s || '(empty)'; };
 
+// Future positions contain only our speculative moves; opponent moves remain unknown.
+function projectPremoves() {
+  if (!app.local || !app.game) return null;
+  let st = toLocal(app.local);
+  for (const pm of app.premoves) {
+    const piece = st.board[pm.from];
+    if (!piece || piece[0] !== app.game.humanColor) break;
+    st.turn = app.game.humanColor;
+    const legal = C.legalMoves(st).find(m => m.from === pm.from && m.to === pm.to && (!m.promotion || m.promotion === 'Q'));
+    const promotion = piece[1] === 'P' && (pm.to < 8 || pm.to >= 56) ? 'Q' : null;
+    const flags = legal?.flags || (piece[1] === 'K' && Math.abs(pm.to - pm.from) === 2 ? (pm.to > pm.from ? 'k' : 'q') : 'n');
+    st = C.makeMove(st, { ...pm, flags, promotion });
+    st.ep = null;
+  }
+  return st;
+}
+function syncPremoves() {
+  board.setPremoves(app.premoves, app.premoves.length ? projectPremoves()?.board : null);
+}
+function clearPremoves() {
+  clearTimeout(app.premoveTimer); app.premoveTimer = null;
+  app.premoves = []; board.setPremoves([], null);
+}
 function tryPremove() {
-  const pm = app.premove; app.premove = null; board.setPremove(null);
-  if (!pm || !app.game || app.game.result) return;
-  const ok = C.legalMoves(app.local).some((m) => m.from === pm.from && m.to === pm.to);
-  if (!ok) return;
-  setTimeout(() => humanMoveAuto(pm.from, pm.to), 60);
-}
-function humanMoveAuto(from, to) {
-  // Premoves auto-promote to a queen like Chess.com.
-  const cands = C.legalMoves(app.local).filter((m) => m.from === from && m.to === to); if (!cands.length) return;
-  if (cands[0].promotion) return humanPromoQueen(from, to);
-  humanMove(from, to);
-}
-async function humanPromoQueen(from, to) {
-  const orig = board.promotionPicker; board.promotionPicker = async () => 'Q';
-  try { await humanMove(from, to); } finally { board.promotionPicker = orig; }
+  clearTimeout(app.premoveTimer); app.premoveTimer = null;
+  const g = app.game;
+  if (!app.premoves.length || !g || g.result || app.local.turn !== g.humanColor || app.viewPly !== null) return;
+  const pm = app.premoves[0], st = app.local;
+  if (!C.legalMoves(st).some(m => m.from === pm.from && m.to === pm.to)) return clearPremoves();
+  app.premoveTimer = setTimeout(() => {
+    app.premoveTimer = null;
+    if (app.game !== g || app.local !== st || app.premoves[0] !== pm || app.viewPly !== null || g.result || app.sending || app.thinking) return;
+    if (!C.legalMoves(app.local).some(m => m.from === pm.from && m.to === pm.to)) return clearPremoves();
+    app.premoves.shift();
+    board.setPremoves([], null);
+    humanMove(pm.from, pm.to, true);
+  }, 60);
 }
 
 function startTimer() { stopTimer(); app.timer = setInterval(() => { const el = $('#think-time'); if (el) el.textContent = ((performance.now() - app.thinkStart) / 1000).toFixed(1) + 's'; }, 100); }
@@ -272,6 +302,8 @@ export function snapshots(g) {
       // Replay exactly like the server did: en passant / castling flags, promotions, forced & ambiguous moves.
       if (m.coinFlip && !m.coinFlip.won) s = C.applyCoinLoss(s, from); // lost the toss: the king took the attacker back
       else s = C.makeMove(s, { from, to, promotion: m.promotion || null, flags: m.flags || 'n', captured: m.captured || null });
+    } else if (m.spawn) {
+      s = m.coinFlip && !m.coinFlip.won ? C.applyCoinLoss(s,-1) : C.makeMove(s,{...m,to:C.sqIndex(m.to)});
     } else s = C.passTurn(s); // void / impossible: board unchanged, turn consumed
     list.push({ state: s, last: m.from ? [C.sqIndex(m.from), C.sqIndex(m.to)] : null, hints });
   }
@@ -291,6 +323,7 @@ function goToPly(p) {
   p = Math.max(-1, Math.min(last, p));
   const next = p >= last ? null : p;
   if (next === app.viewPly) { renderNav(); return; }
+  clearPremoves();
   app.viewPly = next;
   board.deselect();
   renderGame();
@@ -327,6 +360,7 @@ function renderGame(light = false) {
   app.shown = { id: g.id, idx };
   const lastPly = g.moves[g.moves.length - 1];
   if (!light || reviewing || (sameGame && shown.idx !== idx)) board.setHighlights({ last: reviewing ? snap.last : lastPly && lastPly.from ? [C.sqIndex(lastPly.from), C.sqIndex(lastPly.to)] : null, check: checkSquare(st) });
+  syncPremoves();
   board.setInteractive(!g.result && !reviewing && !app.coinActive);
   board.root.classList.toggle('review', reviewing);
   const badge = $('#history-badge');
@@ -426,9 +460,10 @@ function openConversation(ply) {
 }
 
 function gameOver() {
-  const g = app.game; app.premove = null; board.setPremove(null); board.setInteractive(false);
+  const g = app.game; clearPremoves(); board.setInteractive(false);
   const r = g.result; const win = r.winner == null ? 'draw' : r.winner === g.humanColor ? 'win' : 'loss';
   setTimeout(() => {
+    if (app.game !== g) return;
     play('end');
     const m = $('#result-modal'); m.className = 'modal open ' + win;
     $('#rm-title').textContent = win === 'draw' ? 'Draw' : win === 'win' ? 'You Won!' : g.model + ' Won';
@@ -450,14 +485,15 @@ function ask(title, sub, yes = 'Confirm') {
 $('#btn-resign').onclick = async () => {
   const g = app.game; if (!g || g.result) return;
   if (!(await ask('Resign?', 'The model wins and the game is saved to your benchmarks.', 'Resign'))) return;
+  clearPremoves();
   try { app.game = await api.resign(g.id); app.thinking = false; stopTimer(); if (app.coinActive) { abortCoin(); app.local = toLocal(app.game.state); board.setPosition(app.game.state.board, [], { animate: false }); } gameOver(); } catch (e) { toast(esc(e.message), 'err'); }
 };
 function abortCoin() { if (app.coinCtl) { app.coinCtl.abort(); app.coinCtl = null; } app.coinActive = false; }
-async function leave() { abortCoin(); const g = app.game; app.game = null; stopTimer(); app.thinking = false; if (g && !g.result) { try { await api.abandon(g.id); } catch {} } }
+async function leave() { clearPremoves(); abortCoin(); const g = app.game; app.game = null; stopTimer(); app.thinking = false; if (g && !g.result) { try { await api.abandon(g.id); } catch {} } }
 $('#btn-restart').onclick = async () => { const s = app.lastSetup; await leave(); startGame(s); };
 $('#btn-menu').onclick = async () => { await leave(); show('menu'); };
 $('#rm-again').onclick = () => { $('#result-modal').classList.remove('open'); startGame(app.lastSetup); };
-$('#rm-menu').onclick = () => { $('#result-modal').classList.remove('open'); app.game = null; show('menu'); };
+$('#rm-menu').onclick = () => { clearPremoves(); $('#result-modal').classList.remove('open'); app.game = null; show('menu'); };
 $('#rm-review').onclick=()=>reviewGame(app.game.id);
 $('#rm-close').onclick = () => $('#result-modal').classList.remove('open');
 $('#rm-bench').onclick = () => { $('#result-modal').classList.remove('open'); show('history'); };
@@ -472,7 +508,7 @@ document.addEventListener('keydown', (e) => {
   if ($$('.modal.open').length || app.coinActive) return;
   const keys = { ArrowLeft: stepBack, ArrowRight: stepForward, ArrowUp: () => goToPly(-1), Home: () => goToPly(-1), ArrowDown: () => goToPly(lastIdx()), End: () => goToPly(lastIdx()) };
   if (keys[e.key]) { e.preventDefault(); keys[e.key](); return; }
-  if (e.key === 'Escape') { board.deselect(); if (app.premove) { app.premove = null; board.setPremove(null); } } });
+  if (e.key === 'Escape') { board.deselect(); clearPremoves(); } });
 
 // ------------------------------------------------------------------ history / benchmarks
 function benchmarkName(player) {

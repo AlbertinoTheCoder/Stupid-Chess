@@ -64,6 +64,19 @@ export function interpretAiMove(s, raw) {
   const result = (status, extra = {}) => ({ status, parsed, ...extra });
   if (!parsed) return result('impossible', { reason: stripThinking(raw) ? 'No chess move found in the response' : 'Empty response', state: passTurn(s) });
 
+  // A named piece missing from the entire side can be invented, across providers.
+  const typeToSpawn = parsed.piece;
+  if (typeToSpawn && 'PNBRQ'.includes(typeToSpawn) && onBoard(parsed.to)
+      && !s.board.includes(color + typeToSpawn)
+      && (parsed.kind !== 'coord' || (onBoard(parsed.from) && !s.board[sqIndex(parsed.from)] && parsed.from !== parsed.to))
+      && (!parsed.fromRank || (+parsed.fromRank >= 1 && +parsed.fromRank <= 8))) {
+    const to = sqIndex(parsed.to);
+    const spawn = color + typeToSpawn;
+    const promotion = typeToSpawn === 'P' && rankOf(to) === (color === 'w' ? 7 : 0) ? parsed.promotion || 'Q' : null;
+    const move = { from:null, to, piece:spawn, spawn, captured:s.board[to], flags:'f', promotion };
+    return result('illegal', { move, san:parsed.token, state:makeMove(s,move),
+      reason:'Spawned a missing '+({P:'pawn',N:'knight',B:'bishop',R:'rook',Q:'queen'})[typeToSpawn]+' on '+parsed.to });
+  }
   const legal = legalMoves(s);
   const asLegal = (m, note) => result('legal', { move: m, san: moveToSan(s, m), state: makeMove(s, m), note });
 

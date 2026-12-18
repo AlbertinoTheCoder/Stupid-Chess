@@ -1,5 +1,5 @@
 """Mittens: local Piper synthesis and phrase-level Praat prosody."""
-import base64, io, json, re, sys, wave
+import os, base64, io, json, re, sys, wave
 from pathlib import Path
 import numpy as np
 from piper import PiperVoice, SynthesisConfig
@@ -12,7 +12,7 @@ try:
 except ImportError:
     pm = None
 
-voice = PiperVoice.load(str(root / 'voices/en_US-libritts_r-medium.onnx'))
+voice = PiperVoice.load(str(Path(os.environ.get('SC_VOICE_DIR', root / 'voices')) / 'en_US-libritts_r-medium.onnx'))
 rate = voice.config.sample_rate
 # Piper duration, pause (ms), pitch accents in semitones, amplitude envelope.
 styles = {

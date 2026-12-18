@@ -133,7 +133,7 @@ export function review(game){
           }
           if(played===best && top.score>=-50 && top.score<=350 && moves.length>1)
             row.sacrifice=offer(s,played);
-          if(!played)row.grade=from==null?'Void':'Forced';
+          if(!played)row.grade=from==null&&!entry.spawn?'Void':'Forced';
           else if(played===best){row.grade='Best';row.loss=0;row.afterScore=row.beforeScore;row.reply=row.bestReply;}
           else {
             const actual=await search(s,uci(played));
@@ -149,7 +149,8 @@ export function review(game){
       }
       if(entry.coinFlip)row.grade=entry.coinFlip.won?'Coin won':'Coin lost';
       rows.push(row);
-      s=from==null?passTurn(s):entry.coinFlip&&!entry.coinFlip.won?applyCoinLoss(s,from):makeMove(s,{...entry,from,to});
+      if(entry.spawn&&!entry.coinFlip)row.grade='Forced';
+      s=from==null&&!entry.spawn?passTurn(s):entry.coinFlip&&!entry.coinFlip.won?applyCoinLoss(s,from??-1):makeMove(s,{...entry,from,to});
       row.afterFen=toFen(s);
     }
     classify(rows);

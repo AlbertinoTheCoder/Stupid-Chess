@@ -62,6 +62,13 @@ function sweep(t, f0, f1, dur, { type = 'sine', gain = 0.2 } = {}) {
 // Metallic ring: inharmonic partials like a struck coin.
 function ting(t, base = 2400, gain = 0.07, dur = 0.9) { [1, 2.76, 5.4, 8.93].forEach((m, i) => tone(t, base * m, dur / (1 + i * 0.6), { type: 'sine', gain: gain / (1 + i), attack: 0.002 })); }
 Object.assign(SOUNDS, {
+  summon: (t) => {
+    noise(t,.36,{freq:280,sweepTo:3900,q:1.6,gain:.21,attack:.24});
+    [196,294,392,587].forEach((f,i)=>tone(t+i*.068,f,.31,{type:'triangle',gain:.072,attack:.028}));
+    sweep(t+.32,168,48,.44,{gain:.33});
+    knock(t+.34,{freq:1250,gain:.26,body:96,bodyGain:.25,dur:.13});
+    [784,1175,1568].forEach((f,i)=>ting(t+.34+i*.062,f,.045,.85));
+  },
   whoosh: (t) => noise(t, 0.45, { freq: 400, sweepTo: 2600, q: 0.8, gain: 0.25, attack: 0.18 }),
   coinTing: (t) => ting(t, 2300, 0.06, 1.1),
   coinFlick: (t) => { knock(t, { freq: 3800, gain: 0.5, body: 600, bodyGain: 0.08, dur: 0.04 }); ting(t + 0.01, 2900, 0.06, 0.5); },

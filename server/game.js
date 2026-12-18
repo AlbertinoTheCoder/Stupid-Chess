@@ -98,7 +98,7 @@ export class Game {
     const entry = {
       ply: this.moves.length, color: this.aiColor, by: 'ai', status: r.status,
       san: r.status === 'legal' || r.status === 'illegal' ? r.san : (r.parsed?.token || null),
-      from: mv ? sqName(mv.from) : null, to: mv ? sqName(mv.to) : null,
+      spawn: mv?.spawn, from: mv?.from != null ? sqName(mv.from) : null, to: mv ? sqName(mv.to) : null,
       promotion: mv?.promotion || null, flags: mv?.flags || null, captured: mv?.captured || null,
       rookFrom: mv?.rookFrom != null ? sqName(mv.rookFrom) : null, rookTo: mv?.rookTo != null ? sqName(mv.rookTo) : null,
       raw, latencyMs, reason: r.reason || r.note || null,

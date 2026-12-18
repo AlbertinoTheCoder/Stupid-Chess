@@ -64,7 +64,7 @@ export function createApp({ providers, storage, coin, autoExit = null }) {
       res.writeHead(200,{'content-type':'audio/wav','cache-control':'no-store'});
       return res.end(wav);
     }
-    if (parts[0] === 'ping') return send(res, 200, { ok: true, app: 'stupid-chess', autoExit: !!autoExit });
+    if (parts[0] === 'ping') return send(res, 200, { ok: true, app: 'stupid-chess', build: process.env.SC_BUILD_ID, autoExit: !!autoExit });
     if (parts[0] === 'bye' && method === 'POST') { res.writeHead(204); res.end(); setTimeout(checkIdle, 50); return; }
     if (parts[0] === 'providers' && parts.length === 1) return send(res, 200, { providers: Object.values(providers).map((p) => ({ id: p.id, label: p.label })) });
     if (parts[0] === 'providers' && parts[2] === 'models') {
@@ -152,7 +152,7 @@ export function createApp({ providers, storage, coin, autoExit = null }) {
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === normalize(process.argv[1]);
 if (isMain) {
   const PORT = +process.env.PORT || 4747;
-  const storage = createStorage(join(ROOT, 'data', 'games.json'));
+  const storage = createStorage(join(process.env.SC_DATA_DIR || join(ROOT, 'data'), 'games.json'));
   const providers = { codex, stockfish, ollama: createOllamaProvider(), cursor: createCursorProvider() };
   // Test-only: SC_TEST_COIN=heads,tails,... makes the coin deterministic for automated browser tests. Never set by start.bat.
   let coin;

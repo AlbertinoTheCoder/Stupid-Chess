@@ -137,7 +137,14 @@ test('impossible: Nh9, nonexistent piece, opponent piece, gibberish', () => {
     assert.deepEqual(r.state.board, s.board, 'board unchanged for ' + txt); assert.equal(r.state.turn, 'w', 'turn consumed for ' + txt);
   }
   const lost = fen('4k3/8/8/8/8/8/8/4K3 b - - 0 1');
-  const r = interpretAiMove(lost, 'Qd5'); assert.equal(r.status, 'impossible'); assert.match(r.reason, /no Q/);
+  const r = interpretAiMove(lost, 'Qd5'); assert.equal(r.status, 'illegal'); assert.equal(r.state.board[35],'bQ');
+  for(const token of ['Nc3','nc3','Nb1-c3']){
+    const spawned=interpretAiMove(lost,token);
+    assert.equal(spawned.move.spawn,'bN');
+    assert.equal(spawned.state.board[18],'bN');
+    assert.equal(spawned.state.turn,'w');
+  }
+  assert.equal(interpretAiMove(lost,'Nh9').status,'impossible');
 });
 test('ambiguous: still played on the board with the first candidate piece', () => {
   const s = fen('4k3/8/8/8/8/8/8/1n2Kn2 b - - 0 1'); // knights b1, f1 ; neither can reach d5

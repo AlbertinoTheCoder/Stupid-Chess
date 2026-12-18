@@ -1,0 +1,13 @@
+import { stockfish } from '../server/providers/stockfish.js';
+import { initialState } from '../public/js/chess-core.js';
+import { interpretAiMove } from '../server/ai-move.js';
+import { createApp } from '../server/server.js';
+import { readFile } from 'node:fs/promises';
+import { strict as assert } from 'node:assert';
+const state = initialState();
+const result = await stockfish.chat({model:'1320 Elo', state});
+assert.equal(interpretAiMove(state,result.content).status,'legal');
+assert.equal(typeof createApp,'function');
+const html = await readFile(new URL('../public/index.html',import.meta.url),'utf8');
+assert.match(html,/js\/app\.js/);
+console.log('Packaged server, UI entry and Stockfish passed.');
