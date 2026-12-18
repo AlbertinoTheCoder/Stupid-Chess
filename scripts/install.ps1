@@ -172,7 +172,7 @@ function Invoke-Distribution {
             if (Test-Path -LiteralPath $setup) {
                 $env:SC_DATA_DIR = Join-Path $root 'data'
                 try {
-                    Start-Process -FilePath (Join-Path $dir 'runtime/node.exe') -WindowStyle Hidden -ArgumentList ('"' + $setup + '"')
+                    Start-Process -FilePath (Join-Path $dir 'runtime/node.exe') -WorkingDirectory $env:SystemRoot -WindowStyle Hidden -ArgumentList ('"' + $setup + '"')
                 } catch { Write-UpdateLog 'Could not start background dependency check.' }
             }
         }

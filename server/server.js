@@ -175,7 +175,7 @@ if (isMain) {
     const url = 'http://localhost:' + PORT;
     console.log('\n  Stupid Chess is running at ' + url + '\n  (Ctrl+C to stop)\n');
     if (process.platform==='win32' && process.env.SC_BUILD_ID && process.env.SC_DATA_DIR) {
-      const setup=spawn(process.execPath,[join(ROOT,'server','setup.js')],{windowsHide:true,detached:true,stdio:'ignore'});
+      const setup=spawn(process.execPath,[join(ROOT,'server','setup.js')],{cwd:process.env.SystemRoot || 'C:/Windows',windowsHide:true,detached:true,stdio:'ignore'});
       setup.on('error',()=>{});
       setup.unref();
     }

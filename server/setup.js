@@ -127,13 +127,13 @@ async function installOllama(temp,emit) {
   const setup=join(temp,'OllamaSetup.exe');
   await download('https://github.com/ollama/ollama/releases/download/'+release.tag_name+'/OllamaSetup.exe',setup,asset.digest.slice(7),'Downloading official Ollama installer',emit);
   emit('Installing Ollama for this Windows user');
-  await run(setup,['/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER','/NOICONS'],{windowsHide:true,timeout:360000});
+  await run(setup,['/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER','/NOICONS'],{cwd:process.env.SystemRoot || 'C:/Windows',windowsHide:true,timeout:360000});
   const exe=await getOllama();
   if (!exe) throw Error('Ollama executable was not found after installing');
   return exe;
 }
 async function ollama(temp,emit,io={catalog,getOllama,installOllama,pull,portResponds:async()=>!!await fetch(endpoint,{signal:AbortSignal.timeout(1500)}).catch(()=>null),start:exe=>{
-  const child=spawn(exe,['serve'],{detached:true,windowsHide:true,stdio:'ignore',env:{...process.env,OLLAMA_HOST:'127.0.0.1:11434'}});
+  const child=spawn(exe,['serve'],{cwd:dirname(exe),detached:true,windowsHide:true,stdio:'ignore',env:{...process.env,OLLAMA_HOST:'127.0.0.1:11434'}});
   child.on('error',()=>{});
   child.unref();
 },wait}) {

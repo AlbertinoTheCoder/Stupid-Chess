@@ -132,6 +132,25 @@ def launch(expect,rollback=False):
     assert api('ping')['build'].startswith(expect+'-')
     assert json.loads((root/'current.json').read_text())['active'].startswith(expect+'-')
 
+def check_dependencies(fresh=False):
+    if os.getenv('SC_QA_VOICE'):
+        # Keep the actual packaged server alive while its background child works.
+        with urllib.request.urlopen(url+'api/live',timeout=5) as live:
+            live.readline()
+            wait_for(lambda:api('setup').get('piper',{}).get('state') in ('ready','error'), limit=420)
+            assert api('setup')['piper']['state']=='ready',api('setup')
+            req=urllib.request.Request(url+'api/voice',data=b'{"face":"shock","text":"Wait! That was checkmate."}',headers={'Content-Type':'application/json'})
+            with urllib.request.urlopen(req,timeout=25) as wav:
+                data=wav.read()
+            assert data.startswith(b'RIFF') and len(data)>22050
+            print('PASS packaged Mittens speaks a real WAV '+('after fresh install' if fresh else 'after upgrading from the previous release'),flush=True)
+            if os.getenv('SC_QA_OLLAMA'):
+                wait_for(lambda:api('setup').get('ollama',{}).get('state') in ('ready','error'), limit=1000)
+                assert api('setup')['ollama']['state']=='ready',api('setup')
+                models=api('providers/ollama/models')['models']
+                assert any(m['id']=='frob/qwen3.5-instruct:4b' for m in models),models
+                print('PASS fresh install reuses existing Ollama and its model' if fresh else 'PASS clean Windows installed Ollama, started API and pulled default model',flush=True)
+
 try:
     publish(baseline)
     shell(f"& ([scriptblock]::Create(([Net.WebClient]::new().DownloadString('{origin}/install.ps1'))))")
@@ -145,6 +164,7 @@ try:
     print('PASS fresh one-line install, icon, bundled engine, save',flush=True)
     if os.getenv('SC_FRESH_ONLY'):
         assert baseline == candidate
+        check_dependencies(fresh=True)
         stop()
         sys.exit(0)
     if os.getenv('SC_BROWSER_TEST'):
@@ -163,23 +183,7 @@ try:
     publish(candidate)
     launch(candidate)
     assert api('history')['games'][0]['id']==g['id']
-    if os.getenv('SC_QA_VOICE'):
-        # Keep the actual packaged server alive while its background child works.
-        with urllib.request.urlopen(url+'api/live',timeout=5) as live:
-            live.readline()
-            wait_for(lambda:api('setup').get('piper',{}).get('state') in ('ready','error'), limit=420)
-            assert api('setup')['piper']['state']=='ready',api('setup')
-            req=urllib.request.Request(url+'api/voice',data=b'{"face":"shock","text":"Wait! That was checkmate."}',headers={'Content-Type':'application/json'})
-            with urllib.request.urlopen(req,timeout=25) as wav:
-                data=wav.read()
-            assert data.startswith(b'RIFF') and len(data)>22050
-            print('PASS packaged Mittens speaks a real WAV after upgrading from the previous release',flush=True)
-            if os.getenv('SC_QA_OLLAMA'):
-                wait_for(lambda:api('setup').get('ollama',{}).get('state') in ('ready','error'), limit=1000)
-                assert api('setup')['ollama']['state']=='ready',api('setup')
-                models=api('providers/ollama/models')['models']
-                assert any(m['id']=='frob/qwen3.5-instruct:4b' for m in models),models
-                print('PASS clean Windows installed Ollama, started API and pulled default model',flush=True)
+    check_dependencies()
     if os.getenv('SC_BROWSER_TEST'):
         page=ctx.new_page()
         page.goto(url)
@@ -216,4 +220,13 @@ try:
 finally:
     feed.shutdown()
     if down() and scratch.parent.resolve()==Path(tempfile.gettempdir()).resolve() and scratch.name.startswith('Stupid Chess QA '):
-        shutil.rmtree(scratch)
+        # Windows can briefly retain handles after the packaged backend exits.
+        for attempt in range(24):
+            try:
+                shutil.rmtree(scratch)
+                break
+            except FileNotFoundError:
+                break
+            except PermissionError:
+                if attempt==23: raise
+                time.sleep(.5)
