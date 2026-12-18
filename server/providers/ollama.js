@@ -17,13 +17,28 @@ async function fetchJson(url, opts = {}, timeoutMs = 10000) {
   } finally { clearTimeout(timer); }
 }
 
+export const isChatModel = m => typeof (m.name || m.model) === 'string' && !/embed/i.test(m.name || m.model) && !/bert|embed/i.test(m.details?.family || '');
+
+export async function classifyOllamaModel(model, describe) {
+  const name=model.name||model.model;
+  if (!isChatModel(model) || model.remote_host || /(?:-|:)cloud$/i.test(name)) return false;
+  const detail=await describe(name).catch(()=>null);
+  return !Array.isArray(detail?.capabilities) || detail.capabilities.includes('completion');
+}
+
 export function createOllamaProvider({ baseUrl = DEFAULT_URL } = {}) {
   return {
     id: 'ollama', label: 'Ollama',
     async listModels() {
       const body = await fetchJson(baseUrl + '/api/tags', {}, 5000);
-      return (body.models || [])
-        .filter((m) => !/embed/i.test(m.name) && !/bert/i.test(m.details?.family || ''))
+      const models = await Promise.all((body.models || []).map(async m => ({
+        ...m, name:m.name || m.model,
+        chat:await classifyOllamaModel(m,name=>fetchJson(baseUrl+'/api/show',{
+          method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({model:name}),
+        },3000)),
+      })));
+      return models
+        .filter(m=>m.chat)
         .map((m) => ({ id: m.name, label: m.name, detail: [m.details?.parameter_size, m.details?.quantization_level].filter(Boolean).join(' · '), size: m.size }));
     },
     // messages: [{role, content}] — the exact, full conversation history (system + turns).

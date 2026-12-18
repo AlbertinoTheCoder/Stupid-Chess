@@ -1,9 +1,21 @@
 import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
+import {existsSync} from 'node:fs';
+import {dirname,join} from 'node:path';
 
 let worker, idle;
 const jobs=[];
+function voiceConfig(){
+  const env = {...process.env};
+  if (env.SC_BUILD_ID && env.SC_DATA_DIR && !env.PIPER_PYTHON) {
+    const dir=join(dirname(env.SC_DATA_DIR),'dependencies','piper-v1');
+    if (!existsSync(join(dir,'ready'))) return null;
+    env.PIPER_PYTHON=join(dir,'python.exe');
+    env.SC_VOICE_DIR=join(dir,'voices');
+  }
+  return {python:env.PIPER_PYTHON||'python',env};
+}
 function dispatch(){
   clearTimeout(idle);
   if(!jobs.length){
@@ -12,7 +24,13 @@ function dispatch(){
     return;
   }
   if(!worker){
-    const child=worker=spawn(process.env.PIPER_PYTHON||'python',['-X','utf8',fileURLToPath(new URL('./voice.py',import.meta.url))],{windowsHide:true,stdio:['pipe','pipe','inherit']});
+    const config=voiceConfig();
+    if(!config){
+      const error=Object.assign(new Error('Mittens voice setup is not ready yet'),{status:503});
+      for(const job of jobs.splice(0))job.reject(error);
+      return;
+    }
+    const child=worker=spawn(config.python,['-X','utf8',fileURLToPath(new URL('./voice.py',import.meta.url))],{env:config.env,windowsHide:true,stdio:['pipe','pipe','inherit']});
     const fail=()=>{
       if(worker!==child)return;
       worker=null;

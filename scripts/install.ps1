@@ -118,7 +118,7 @@ function Expand-Release($release) {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [IO.Compression.ZipFile]::ExtractToDirectory($zip,$stage)
         if ((Get-Content -LiteralPath "$stage/version.txt" -Raw).Trim() -ne $tag.Substring(1)) { throw 'Package version mismatch.' }
-        foreach ($file in 'runtime/node.exe','server/server.js','scripts/install.ps1','public/index.html','public/js/app.js','public/assets/stupid-chess.ico') {
+        foreach ($file in 'runtime/node.exe','server/server.js','scripts/install.ps1','server/setup.js','public/index.html','public/js/app.js','public/assets/stupid-chess.ico') {
             if (![IO.File]::Exists("$stage/$file")) { throw "Missing $file" }
         }
         $parseErrors=$null
@@ -163,8 +163,19 @@ function Invoke-Distribution {
             Write-UpdateLog "Update check skipped. $($_.Exception.Message)"
         }
     }
-    if (Get-RunningApp) {
+    $running = Get-RunningApp
+    if ($running) {
         if ($Rollback -or !$state) { throw 'Close existing Stupid Chess tabs and stop the old server first.' }
+        if ($running.build -eq $state.active) {
+            $dir = Get-AppPath $state.active
+            $setup = Join-Path $dir 'server/setup.js'
+            if (Test-Path -LiteralPath $setup) {
+                $env:SC_DATA_DIR = Join-Path $root 'data'
+                try {
+                    Start-Process -FilePath (Join-Path $dir 'runtime/node.exe') -WindowStyle Hidden -ArgumentList ('"' + $setup + '"')
+                } catch { Write-UpdateLog 'Could not start background dependency check.' }
+            }
+        }
         if (!$Launch) { Install-Shortcut }
         Open-Game
         return

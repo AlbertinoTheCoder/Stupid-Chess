@@ -344,6 +344,9 @@ img { user-select: none; -webkit-user-drag: none; }
 @keyframes cf-shake { 10% { translate: -6px 3px; rotate: -.4deg; } 20% { translate: 7px -4px; rotate: .5deg; } 35% { translate: -6px 2px; } 50% { translate: 4px -2px; rotate: -.2deg; } 70% { translate: -2px 1px; } 100% { translate: 0 0; rotate: 0deg; } }
 @keyframes cf-nudge { 40% { translate: 0 3px; } }
 .pill.coin-won { background: #5a4513; color: #ffd978; } .pill.coin-lost { background: #4a1714; color: #ff9d8f; }
+#dependency-status{position:fixed;bottom:1rem;left:1rem;z-index:20;max-width:min(26rem,calc(100vw - 2rem));padding:.7rem 1rem;border-radius:.65rem;background:#1a2030;color:#e0e5ef;font-size:.83rem;box-shadow:0 6px 24px #0006;pointer-events:none}
+#dependency-status p{margin:.15rem 0}
+#dependency-status progress{width:100%;height:.35rem;accent-color:#a6e873}
 .server-down { position: fixed; left: 50%; bottom: 18px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none; z-index: 90; background: #3a2321; border: 1px solid #6b2e28; color: #ffd2cb; padding: 10px 16px; border-radius: 10px; font-size: 13px; box-shadow: 0 10px 30px rgba(0,0,0,.5); transition: opacity .3s, transform .3s; }
 .server-down.on { opacity: 1; transform: translate(-50%, 0); }
 @media (prefers-reduced-motion: reduce) { .cf-hover .cf-spin, .cf-sheen { animation: none; } }

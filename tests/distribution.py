@@ -23,8 +23,13 @@ desktop = scratch/'Desktop'
 desktop.mkdir()
 link = desktop/'Stupid Chess.lnk'
 original = dist/name
+baseline_archive = os.getenv('SC_BASELINE_ZIP')
+baseline = 'v1.0.0' if baseline_archive else 'v0.9.9'
 with zipfile.ZipFile(original) as packed:
     candidate='v'+packed.read('version.txt').decode().strip()
+if os.getenv('SC_FRESH_ONLY'):
+    baseline_archive=None
+    baseline=candidate
 with closing(socket.socket()) as s:
     s.bind(('127.0.0.1',0))
     port = s.getsockname()[1]
@@ -46,7 +51,13 @@ class Feed(BaseHTTPRequestHandler):
                 return
             data = json.dumps(r).encode()
         elif self.path=='/install.ps1':
-            data = isolated((dist/'install.ps1').read_text(encoding='utf-8-sig')).encode()
+            if baseline_archive and self.server.release['tag_name'] == baseline:
+                with zipfile.ZipFile(baseline_archive) as z:
+                    member = next(n for n in z.namelist() if n.replace(chr(92),'/') == 'scripts/install.ps1')
+                    script = z.read(member).decode('utf-8-sig')
+            else:
+                script = (dist/'install.ps1').read_text(encoding='utf-8-sig')
+            data = isolated(script).encode()
         elif self.path.endswith('/'+name):
             data = self.server.archive.read_bytes()
         else:
@@ -76,7 +87,9 @@ $releaseBase = '{origin}'
 
 def publish(tag, broken=False, corrupt=False):
     archive = original
-    if tag != candidate or broken:
+    if baseline_archive and tag == baseline and not broken:
+        archive = Path(baseline_archive)
+    elif tag != candidate or broken:
         archive = scratch/(tag+'.zip')
         with zipfile.ZipFile(original) as src,zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED,compresslevel=1) as dst:
             for entry in src.namelist():
@@ -120,16 +133,20 @@ def launch(expect,rollback=False):
     assert json.loads((root/'current.json').read_text())['active'].startswith(expect+'-')
 
 try:
-    publish('v0.9.9')
+    publish(baseline)
     shell(f"& ([scriptblock]::Create(([Net.WebClient]::new().DownloadString('{origin}/install.ps1'))))")
     assert link.is_file() and (root/'stupid-chess.ico').is_file()
     assert 'stupid-chess.ico' in shell(f'(New-Object -ComObject WScript.Shell).CreateShortcut({quote(link)}).IconLocation')
-    assert api('ping')['build'].startswith('v0.9.9-')
+    assert api('ping')['build'].startswith(baseline+'-')
     g=api('games',dict(provider='stockfish',model='1320 Elo',color='black'))
     assert api('games/'+g['id']+'/ai',{})['moves'][0]['status']=='legal'
     api('games/'+g['id']+'/resign',{})
     saved=(root/'data/games.json').read_bytes()
     print('PASS fresh one-line install, icon, bundled engine, save',flush=True)
+    if os.getenv('SC_FRESH_ONLY'):
+        assert baseline == candidate
+        stop()
+        sys.exit(0)
     if os.getenv('SC_BROWSER_TEST'):
         from playwright.sync_api import sync_playwright
         pw=sync_playwright().start()
@@ -146,6 +163,23 @@ try:
     publish(candidate)
     launch(candidate)
     assert api('history')['games'][0]['id']==g['id']
+    if os.getenv('SC_QA_VOICE'):
+        # Keep the actual packaged server alive while its background child works.
+        with urllib.request.urlopen(url+'api/live',timeout=5) as live:
+            live.readline()
+            wait_for(lambda:api('setup').get('piper',{}).get('state') in ('ready','error'), limit=420)
+            assert api('setup')['piper']['state']=='ready',api('setup')
+            req=urllib.request.Request(url+'api/voice',data=b'{"face":"shock","text":"Wait! That was checkmate."}',headers={'Content-Type':'application/json'})
+            with urllib.request.urlopen(req,timeout=25) as wav:
+                data=wav.read()
+            assert data.startswith(b'RIFF') and len(data)>22050
+            print('PASS packaged Mittens speaks a real WAV after upgrading from the previous release',flush=True)
+            if os.getenv('SC_QA_OLLAMA'):
+                wait_for(lambda:api('setup').get('ollama',{}).get('state') in ('ready','error'), limit=1000)
+                assert api('setup')['ollama']['state']=='ready',api('setup')
+                models=api('providers/ollama/models')['models']
+                assert any(m['id']=='frob/qwen3.5-instruct:4b' for m in models),models
+                print('PASS clean Windows installed Ollama, started API and pulled default model',flush=True)
     if os.getenv('SC_BROWSER_TEST'):
         page=ctx.new_page()
         page.goto(url)
@@ -169,13 +203,13 @@ try:
     stop()
     assert 'server exited' in (root/'updates.log').read_text(encoding='utf-8-sig')
     print('PASS failed startup fell back to working game',flush=True)
-    launch('v0.9.9',rollback=True)
+    launch(baseline,rollback=True)
     stop()
     publish(candidate)
-    launch('v0.9.9')
+    launch(baseline)
     stop()
     feed.release=None
-    launch('v0.9.9')
+    launch(baseline)
     stop()
     assert saved==(root/'data/games.json').read_bytes()
     print('PASS manual rollback, hold, offline launch, byte-identical save',flush=True)

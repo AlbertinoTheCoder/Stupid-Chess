@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { join, extname, normalize, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { exec } from 'node:child_process';
+import { exec, spawn } from 'node:child_process';
 import { Duel } from './duel.js';
 import { Game, httpError } from './game.js';
 import { createStorage, summarize } from './storage.js';
@@ -63,6 +63,11 @@ export function createApp({ providers, storage, coin, autoExit = null }) {
       const wav=await speak(await readBody(req));
       res.writeHead(200,{'content-type':'audio/wav','cache-control':'no-store'});
       return res.end(wav);
+    }
+    if (parts[0] === 'setup' && method === 'GET') {
+      if (!process.env.SC_BUILD_ID || !process.env.SC_DATA_DIR) return send(res,200,{});
+      const status = join(dirname(process.env.SC_DATA_DIR),'dependencies','status.json');
+      return send(res,200,await readFile(status,'utf8').then(JSON.parse).catch(()=>({})));
     }
     if (parts[0] === 'ping') return send(res, 200, { ok: true, app: 'stupid-chess', build: process.env.SC_BUILD_ID, autoExit: !!autoExit });
     if (parts[0] === 'bye' && method === 'POST') { res.writeHead(204); res.end(); setTimeout(checkIdle, 50); return; }
@@ -169,6 +174,11 @@ if (isMain) {
   server.listen(PORT, '127.0.0.1', () => {
     const url = 'http://localhost:' + PORT;
     console.log('\n  Stupid Chess is running at ' + url + '\n  (Ctrl+C to stop)\n');
+    if (process.platform==='win32' && process.env.SC_BUILD_ID && process.env.SC_DATA_DIR) {
+      const setup=spawn(process.execPath,[join(ROOT,'server','setup.js')],{windowsHide:true,detached:true,stdio:'ignore'});
+      setup.on('error',()=>{});
+      setup.unref();
+    }
     if (process.argv.includes('--open')) exec(process.platform === 'win32' ? 'start "" "' + url + '"' : 'xdg-open ' + url);
   });
   server.on('error', (e) => {

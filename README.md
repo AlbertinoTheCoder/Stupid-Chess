@@ -26,7 +26,11 @@ Close any existing Stupid Chess tabs or console server first. Paste this single 
 & ([scriptblock]::Create(([Net.WebClient]::new().DownloadString('https://github.com/AlbertinoTheCoder/Stupid-Chess/releases/latest/download/install.ps1'))))
 ```
 
-The installer verifies the game ZIP against GitHub's SHA-256 digest, starts the bundled Node.js server and Stockfish, creates a **Stupid Chess** desktop shortcut, and opens the game. Use that shortcut for automatic updates. The ZIP is a launcher payload. GitHub's source archives are for developers.
+The installer verifies the game ZIP against GitHub's SHA-256 digest, starts the bundled Node.js server and Stockfish, creates a **Stupid Chess** desktop shortcut, and opens the game. Use that shortcut for automatic updates, including from v1.0.0.
+
+Starting with v1.1.0, first launch sets up Mittens' local Piper voice and Ollama in the background. Stockfish works while downloads run. Existing Ollama installations and chat models are reused; if there are no chat models, the game downloads the approximately 3.4 GB default, `frob/qwen3.5-instruct:4b`. The game shows setup progress. If setup is interrupted or you're offline, it retries on launch. Speech is used only in Game Review.
+
+The ZIP is a launcher payload. GitHub's source archives are for developers.
 
 <details>
 <summary><b>Updates, local data and rollback</b></summary>
@@ -98,7 +102,7 @@ python -m pip install piper-tts praat-parselmouth
 python -m piper.download_voices en_US-libritts_r-medium --download-dir server/voices
 ```
 
-For the Windows installer, use `$env:LOCALAPPDATA\StupidChess\voices` instead of `server/voices`. In a source checkout the worker expects `en_US-libritts_r-medium.onnx` and its matching `.onnx.json` file in `server/voices/`. Set `PIPER_PYTHON` to the Python executable if needed. The model and Python packages stay local. Select **Voice off** for silent review.
+The Windows installer provisions the voice automatically. In a source checkout the worker expects `en_US-libritts_r-medium.onnx` and its matching `.onnx.json` file in `server/voices/`. Set `PIPER_PYTHON` to the Python executable if needed. The model and Python packages stay local. Select **Voice off** for silent review.
 
 </details>
 
@@ -108,7 +112,7 @@ The app binds to loopback. Keep the server local. Saved games include full conve
 
 ## Build a Windows release
 
-Run `npm ci --ignore-scripts` on Windows x64, then `./scripts/build-release.ps1 -Version 1.0.0` using the version in package.json. Run `python tests/distribution.py dist` with Python 3.13 to exercise a temporary desktop, loopback release feed, install, upgrade, failure recovery and rollback. Set `SC_BROWSER_TEST=1` with Python Playwright and Chrome installed to also check browser preferences and gameplay.
+Run `npm ci --ignore-scripts` on Windows x64, then `./scripts/build-release.ps1 -Version 1.1.0` using the version in package.json. Run `python tests/distribution.py dist` with Python 3.13 to exercise a temporary desktop, loopback release feed, install, upgrade, failure recovery and rollback. Set `SC_BROWSER_TEST=1` with Python Playwright and Chrome installed to also check browser preferences and gameplay.
 
 For maintainers, bump the version in package.json and the lockfile, commit, and push a matching `vX.Y.Z` tag. The Windows release workflow tests the game and installer, then creates a draft with the installer, ZIP and checksum. Inspect the assets before publishing as latest. Manual runs build a test artifact only.
 

@@ -571,6 +571,40 @@ async function loadHistory() {
   addEventListener('pagehide', () => { try { navigator.sendBeacon('/api/bye'); } catch {} es?.close(); });
 })();
 
+// Dependency downloads don't block gameplay; use byte counts, not guessed percentages.
+(async function dependencyStatus(){
+  const notice=$('#dependency-status');
+  let previous='',previousOllama;
+  const refresh=async()=>{
+    try {
+      const result=await fetch('/api/setup',{cache:'no-store'}).then(r=>r.ok?r.json():{});
+      const signature=JSON.stringify(result);
+      if(signature===previous)return;
+      previous=signature;
+      notice.replaceChildren();
+      for(const item of Object.values(result)){
+        if(item.state==='ready')continue;
+        const line=document.createElement('p');
+        line.textContent=item.label;
+        if(Number.isFinite(item.bytes))line.textContent+=' ('+(item.bytes/1048576).toFixed(1)+' MB)';
+        notice.append(line);
+        if(Number.isFinite(item.total)&&item.total>0){
+          const bar=document.createElement('progress');
+          bar.max=item.total;
+          bar.value=item.bytes;
+          bar.setAttribute('aria-label',item.label);
+          notice.append(bar);
+        }
+      }
+      notice.hidden=!notice.childNodes.length;
+      if(previousOllama==='running' && result.ollama?.state==='ready' && app.setup.provider==='ollama') loadModels(true);
+      previousOllama=result.ollama?.state;
+    } catch {}
+  };
+  await refresh();
+  setInterval(refresh,1400);
+})();
+
 // ------------------------------------------------------------------ boot
 renderMute(); renderSetup(); loadModels();
 window.__sc = { app, board, C }; // handy for debugging in devtools
