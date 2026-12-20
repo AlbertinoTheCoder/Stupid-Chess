@@ -1,4 +1,5 @@
 import { coach, quiet } from './coach.js';
+import { evalBadge, headline, remark } from './review-lines.js';
 import { BoardView } from './board.js';
 import { fromFen, legalMoves, makeMove, sqName } from './chess-core.js';
 
@@ -19,7 +20,7 @@ modal.innerHTML = `
     <div class="rv-chart" title="White advantage above the center line. Click to review a move."></div>
     <div class="rv-summary"></div>
     <div class="rv-detail" hidden>
-      <article aria-live="polite"><strong></strong><div id="review-coach"></div><div class="rv-options"><button data-action="compare">Show best</button><button data-action="retry">Retry move</button></div></article>
+      <article aria-live="polite"><div id="review-coach"></div><div class="rv-options"><button data-action="compare">Show best</button><button data-action="retry">Retry move</button></div></article>
       <div class="rv-list"></div>
       <div class="rv-nav"><button data-action="first" aria-label="First move">|‹</button><button data-action="prev" aria-label="Previous move">‹</button><span></span><button data-action="next" aria-label="Next move">›</button><button data-action="last" aria-label="Last move">›|</button></div>
     </div>
@@ -120,18 +121,6 @@ function moveList(){
     list.append(b);
   });
 }
-function explain(r){
-  if(r.insight)return r.insight;
-  if(r.grade==='Blunder'&&r.reply?.endsWith('#'))return 'Oh no! '+r.reply+' is mate in one. Can you find a move that stops it?';
-  if(r.grade==='Void')return 'No piece moved. '+(r.reason||'The turn was lost.')+'.';
-  if(r.grade==='Forced')return 'This move broke the rules and was forced onto the board.';
-  if(r.grade.startsWith('Coin'))return r.grade==='Coin won'?'The king was captured.':'The king survived and took the attacker.';
-  if(r.grade==='Best')return 'Stockfish agrees with this move.'+(r.reply?' The strongest reply is '+r.reply+'.':'');
-  if(r.grade==='Variant')return 'This position falls outside standard chess. No reliable evaluation is available.';
-  if(r.grade==='King available')return 'The king was exposed to capture.';
-  const loss=r.loss==='Mate'?'This changes a forced mate.':Number(r.loss)>0?'This costs about '+Number(r.loss).toFixed(2)+' pawns.':'The moves scored about the same.';
-  return loss+(r.reply?' Watch for '+r.reply+' in response.':'');
-}
 function show(i,view='played'){
   const adjacent=mode==='played'&&view==='played'&&Math.abs(index-i)===1;
   index=Math.max(0,Math.min(rows.length-1,i));mode=view;
@@ -162,13 +151,13 @@ function show(i,view='played'){
   button('summary').ariaPressed=String(overview);button('moves').ariaPressed=String(!overview);
   button('key').textContent=overview?'Start review':moments.length?'Next key move':'Back to overview';
   if(overview){quiet();return;}
-  $('article strong').style.color=style(best?'Best':r.grade)[1];
-  $('article strong').textContent=retry?color(r.color)+' to move':(view==='solved'?'Correct!  ':'')+number(index)+' '+(best?r.best:r.played)+' · '+(best?'Best':r.grade);
   const moods={Brilliant:'star',Great:'happy',Best:'happy',Tricky:'smug',Blunder:'shock',
     Void:'laugh',Mistake:'stern',Forced:'stern',Inaccuracy:'worried','Coin lost':'shock','Coin won':'star'};
   const expression=retry?'focused':view==='solved'?'star':best?'happy':moods[r.grade]||'focused';
-  const feedback=retry?'Find the best move on the board.':best?'Stockfish recommends '+r.best+(r.bestReply?' followed by '+r.bestReply:'')+'.':explain(r);
-  tell(expression,(view==='solved'?'Purrfect! ':r.grade==='Brilliant'&&!best&&!retry?'Brilliant! ':'')+feedback);
+  const feedback=retry?'There is a better move hiding here. Find it.':view==='solved'?'Purrfect! '+r.best+' it is.'
+    :best?r.best+' was the move.'+(r.bestReply?' '+r.bestReply+' is the likely answer.':''):remark(r,index,rows[index+1]);
+  const head=headline(r,view), [icon,tint]=head.grade?style(head.grade):[];
+  tell(expression,feedback,true,{...head,icon,tint,...evalBadge(r,view)});
   button('compare').hidden=!suggestion||(!best&&!retry&&r.played===r.best);
   button('compare').textContent=best?'Show played':retry?'Reveal best':'Best · '+r.best;
   button('retry').hidden=!suggestion||r.grade==='King available'||r.grade.startsWith('Coin');

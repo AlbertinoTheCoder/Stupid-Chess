@@ -1,4 +1,4 @@
-// Synthesized Chess.com-ish sounds (Web Audio, no files).
+// Synthesized sounds (Web Audio, no files).
 let ctx = null; let muted = localStorage.getItem('sc-muted') === '1';
 const ac = () => (ctx ||= new (window.AudioContext || window.webkitAudioContext)());
 
@@ -23,12 +23,55 @@ function tone(t, freq, dur, { type = 'sine', gain = 0.15, attack = 0.005 } = {})
   const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.connect(g).connect(c.destination); o.start(t); o.stop(t + dur + 0.02);
 }
+
+// ---- piece sounds: struck wood, rendered once into a buffer and replayed with slight variation.
+// A hit is a filtered noise tick plus damped resonant modes [Hz, level, decay s].
+function strike(data, rate, at, modes, [tickLevel, tickDecay], level = 1) {
+  const start = Math.floor(at * rate); let low = 0, lower = 0;
+  for (let i = start; i < data.length; i++) {
+    const t = (i - start) / rate;
+    const warp = t + 0.00035 * (1 - Math.exp(-t / 0.005)); // pitch falls about 7% as the impact settles
+    let v = 0;
+    for (const [f, a, d] of modes) v += a * Math.exp(-t / d) * Math.sin(2 * Math.PI * f * warp);
+    low += (Math.random() * 2 - 1 - low) * 0.55; lower += (low - lower) * 0.12; // noise band, roughly 1-6 kHz
+    data[i] += level * (v + (low - lower) * tickLevel * Math.exp(-t / tickDecay)) * Math.min(1, t / 0.0004);
+  }
+}
+const bar = (f, d) => [[f, 1, d], [f * 3.93, 0.28, d * 0.35], [f * 9.2, 0.1, d * 0.15]]; // struck wooden bar
+const PLACE = [[410, 1, 0.03], [640, 0.5, 0.022], [1180, 0.35, 0.014], [2350, 0.18, 0.008], [165, 0.45, 0.045]];
+const CLACK = [[720, 1, 0.022], [1450, 0.6, 0.014], [2900, 0.4, 0.008], [4300, 0.2, 0.005], [260, 0.5, 0.035]];
+const THUD = [[300, 1, 0.045], [520, 0.5, 0.03], [150, 0.7, 0.06], [980, 0.25, 0.016]];
+const WOOD = { // hits: [start s, modes, [tick level, tick decay s], level]
+  move: { dur: 0.24, peak: 0.7, hits: [[0, PLACE, [0.5, 0.0025]]] },
+  // A piece knocks the other off its square, then lands.
+  capture: { dur: 0.34, peak: 0.95, hits: [[0, CLACK, [0.9, 0.003]], [0.045, THUD, [0.4, 0.004], 0.8]] },
+  check: { dur: 0.6, peak: 0.9, hits: [[0, CLACK, [0.7, 0.003]], [0, bar(988, 0.11), [0.15, 0.002], 0.4], [0.085, bar(1319, 0.17), [0.1, 0.002], 0.36]] },
+};
+const rendered = {};
+function wood(t, name, gain = 1, pitch = 1) {
+  const c = ac();
+  if (!rendered[name]) {
+    const { dur, peak, hits } = WOOD[name], rate = c.sampleRate;
+    const buffer = c.createBuffer(1, Math.ceil(rate * dur), rate), data = buffer.getChannelData(0);
+    for (const [at, modes, tick, level] of hits) strike(data, rate, at, modes, tick, level);
+    // Two early reflections give the knock a table under it.
+    const dry = data.slice(), near = Math.floor(0.011 * rate), far = Math.floor(0.023 * rate);
+    let top = 0;
+    for (let i = 0; i < data.length; i++) { data[i] += 0.16 * (dry[i - near] || 0) + 0.09 * (dry[i - far] || 0); top = Math.max(top, Math.abs(data[i])); }
+    for (let i = 0; i < data.length; i++) data[i] *= peak / top * Math.min(1, (data.length - i) / (0.01 * rate));
+    rendered[name] = buffer;
+  }
+  const source = c.createBufferSource(); source.buffer = rendered[name];
+  source.playbackRate.value = pitch * (0.97 + Math.random() * 0.06);
+  const g = c.createGain(); g.gain.value = gain * (0.92 + Math.random() * 0.16);
+  source.connect(g).connect(c.destination); source.start(t);
+}
 const SOUNDS = {
-  move: (t) => knock(t),
-  capture: (t) => { knock(t, { freq: 2600, gain: 0.8, body: 150, bodyGain: 0.45, dur: 0.09 }); knock(t + 0.035, { freq: 1300, gain: 0.35, bodyGain: 0.1 }); },
-  castle: (t) => { knock(t); knock(t + 0.09, { freq: 1500 }); },
-  check: (t) => { knock(t, { gain: 0.5 }); tone(t, 880, 0.16, { type: 'triangle', gain: 0.12 }); tone(t + 0.07, 1175, 0.2, { type: 'triangle', gain: 0.1 }); },
-  promote: (t) => { knock(t); [523, 659, 784, 1047].forEach((f, i) => tone(t + 0.04 + i * 0.05, f, 0.22, { type: 'triangle', gain: 0.08 })); },
+  move: (t) => wood(t, 'move'),
+  capture: (t) => wood(t, 'capture'),
+  castle: (t) => { wood(t, 'move'); wood(t + 0.11, 'move', 0.8, 0.88); },
+  check: (t) => wood(t, 'check'),
+  promote: (t) => { wood(t, 'move'); [523, 659, 784, 1047].forEach((f, i) => tone(t + 0.04 + i * 0.05, f, 0.22, { type: 'triangle', gain: 0.08 })); },
   premove: (t) => tone(t, 1400, 0.05, { type: 'sine', gain: 0.05 }),
   notify: (t) => { tone(t, 660, 0.12, { gain: 0.08 }); tone(t + 0.1, 990, 0.18, { gain: 0.07 }); },
   // Corrupted, bit-crushed buzz for hallucinated moves.
